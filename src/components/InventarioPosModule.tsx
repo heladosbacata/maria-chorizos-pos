@@ -1342,7 +1342,10 @@ export default function InventarioPosModule({ puntoVenta, uid, email }: Inventar
                           {row.metaCosto ? (
                             <span className="mt-0.5 block text-[10px] font-medium normal-case text-gray-500">
                               {row.metaCosto.etiquetaCosto}
-                              {row.metaCosto.convirtioMacroAMicro ? " · valor ÷1000" : ""}
+                              {row.metaCosto.convirtioMacroAMicro &&
+                              !/paq/i.test(row.metaCosto.etiquetaCosto)
+                                ? " · valor ÷1000"
+                                : ""}
                             </span>
                           ) : null}
                         </td>
