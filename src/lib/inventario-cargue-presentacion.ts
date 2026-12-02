@@ -1,5 +1,5 @@
 import type { InsumoKitItem } from "@/types/inventario-pos";
-import { clasificarUnidadInventario } from "@/lib/inventario-valorizacion-unidades";
+import { clasificarUnidadInventario, valorStockValorizado } from "@/lib/inventario-valorizacion-unidades";
 
 export type PresentacionCargueInventario = {
   /** El cajero debe indicar paquetes (no unidades sueltas). */
@@ -350,6 +350,26 @@ export function presentacionCargueInventario(
         ? `Escriba cuántos paquetes llegaron. Al guardar se registran ${nTxt} und por paquete (el WMS descuenta 1 und por cada arepa/unidad vendida).`
         : "Escriba cuántos paquetes llegaron. Al guardar se convierten a unidades para que el ensamble WMS descuente bien.",
   };
+}
+
+/**
+ * Total de una línea del cargue, en la unidad que escribió el cajero.
+ * Paquete y bolsa: cantidad × precio del empaque (no se divide entre las unidades de adentro).
+ * El resto (ml, g, unidad suelta) sigue la valorización del saldo.
+ */
+export function totalLineaCargueCop(
+  cantidad: number,
+  precioCompra: number,
+  item: Pick<InsumoKitItem, "sku" | "descripcion" | "unidad">
+): number | null {
+  if (!Number.isFinite(cantidad) || !Number.isFinite(precioCompra) || cantidad <= 0 || precioCompra <= 0) {
+    return null;
+  }
+  const pres = presentacionCargueInventario(item);
+  if (pres.esBolsaMl || pres.esPaquete) {
+    return Math.round(cantidad * precioCompra * 100) / 100;
+  }
+  return valorStockValorizado(cantidad, precioCompra, item);
 }
 
 /** Convierte lo que escribió el cajero a la cantidad que se guarda en inventario. */

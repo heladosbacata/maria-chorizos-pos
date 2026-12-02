@@ -7,6 +7,7 @@ import {
   itemParecePaqueteCargue,
   presentacionCargueInventario,
   textoPreviewCargue,
+  totalLineaCargueCop,
   vistaSaldoConEmpaque,
 } from "./inventario-cargue-presentacion";
 
@@ -34,6 +35,20 @@ describe("inventario-cargue-presentacion", () => {
     expect(p.ayuda).toMatch(/und/i);
     expect(cantidadUnidadesDesdeCarguePaquetes(10, 6)).toBe(60);
     expect(p.labelPrecio).toMatch(/paquete/i);
+    expect(
+      totalLineaCargueCop(1, 16_800, {
+        sku: "PT-ARE-PETOQ-X6",
+        descripcion: "Arepa de Peto con Queso x6",
+        unidad: "Paquete",
+      })
+    ).toBe(16_800);
+    expect(
+      totalLineaCargueCop(2, 29_000, {
+        sku: "PT-CHO-PICAN-X10",
+        descripcion: "Chorizo Picante x10",
+        unidad: "Paquete",
+      })
+    ).toBe(58_000);
   });
 
   it("insumo suelto sigue en unidades", () => {

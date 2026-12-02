@@ -13,8 +13,8 @@ import {
   notaConversionCargue,
   presentacionCargueInventario,
   textoPreviewCargue,
+  totalLineaCargueCop,
 } from "@/lib/inventario-cargue-presentacion";
-import { valorStockValorizado } from "@/lib/inventario-valorizacion-unidades";
 import {
   CATALOGO_INSUMOS_KIT_COLLECTION,
   corregirMovimientoCargueInventario,
@@ -350,14 +350,8 @@ export default function CargueInventarioManualPanel({ puntoVenta, uid, email }: 
   const totalCargueCop = useMemo(
     () =>
       lineasCargue.reduce((acc, line) => {
-        const cant = Number(line.cantidad);
-        const precio = Number(line.precioCompraUnitario);
-        if (!Number.isFinite(cant) || !Number.isFinite(precio) || cant <= 0 || precio <= 0) return acc;
-        const pres = presentacionCargueInventario(line.insumo);
-        const v = pres.esBolsaMl
-          ? cant * precio
-          : valorStockValorizado(cant, precio, line.insumo);
-        return acc + (v ?? cant * precio);
+        const v = totalLineaCargueCop(Number(line.cantidad), Number(line.precioCompraUnitario), line.insumo);
+        return acc + (v ?? 0);
       }, 0),
     [lineasCargue]
   );
@@ -940,10 +934,9 @@ export default function CargueInventarioManualPanel({ puntoVenta, uid, email }: 
                 <tbody className="divide-y divide-gray-100">
                   {lineasCargue.map((line) => {
                     const pres = presentacionCargueInventario(line.insumo);
-                    const totalLinea = pres.esBolsaMl
-                      ? line.cantidad * line.precioCompraUnitario
-                      : valorStockValorizado(line.cantidad, line.precioCompraUnitario, line.insumo) ??
-                        line.cantidad * line.precioCompraUnitario;
+                    const totalLinea =
+                      totalLineaCargueCop(line.cantidad, line.precioCompraUnitario, line.insumo) ??
+                      line.cantidad * line.precioCompraUnitario;
                     return (
                     <tr key={line.key} className="bg-white">
                       <td className="whitespace-nowrap px-3 py-2 font-mono text-xs text-gray-700">{line.insumo.sku}</td>
