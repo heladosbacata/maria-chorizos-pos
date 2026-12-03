@@ -12,6 +12,7 @@ import {
   PLAN_BONOS_ARTESANOS_METAS,
   PLAN_BONOS_EMOJIS_FELICITAR,
   PLAN_BONOS_ESCALA_MAX_COP,
+  logrosSoloMetaMasAltaPorPunto,
   marcarCelebradoLocal,
   marcarVistoRemoto,
   metasAlcanzadas,
@@ -414,7 +415,7 @@ export default function PosPlanBonosArtesanos({
       if (!token || cancelled) return;
       const r = await listarLogrosPlanBonosHoy(token);
       if (!r.ok || cancelled || celebracionRef.current) return;
-      const ajeno = r.logros.find(
+      const ajeno = logrosSoloMetaMasAltaPorPunto(r.logros).find(
         (l) =>
           !puntoVentaCoincide(l.puntoVenta, pv) &&
           !yaVistoRemoto(l.id) &&
@@ -555,37 +556,48 @@ export default function PosPlanBonosArtesanos({
 
             {PLAN_BONOS_ARTESANOS_METAS.map((m) => {
               const left = posBarraPct(m.umbralCOP);
-              const ok = venta >= m.umbralCOP;
+              const esPremio = alcanzadas[0]?.id === m.id;
+              const superada = !esPremio && venta >= m.umbralCOP;
               return (
                 <div
                   key={m.id}
                   className="absolute top-0 flex w-[5.25rem] -translate-x-1/2 flex-col items-center text-center sm:w-[5.75rem]"
                   style={{ left: `${left}%` }}
                 >
-                  <IconoMetaMedalla tono={m.tono} activo={ok} />
+                  <IconoMetaMedalla tono={m.tono} activo={esPremio} />
                   <span
                     className={`mt-0.5 text-[8px] font-black uppercase tracking-wider sm:text-[9px] ${
-                      ok ? "text-[#FFC81C]" : "text-[#F5E6C8]"
+                      esPremio ? "text-[#FFC81C]" : "text-[#F5E6C8]"
                     }`}
                   >
                     {m.tono === "ambar" ? "ámbar" : m.tono}
                   </span>
                   <span
                     className={`mt-2 h-2.5 w-2.5 shrink-0 rounded-full ring-2 ring-[#1a1510] ${
-                      ok ? "bg-[#FFC81C] shadow-[0_0_8px_rgba(255,200,28,0.75)]" : "bg-[#C4B49A]"
+                      esPremio
+                        ? "bg-[#FFC81C] shadow-[0_0_8px_rgba(255,200,28,0.75)]"
+                        : superada
+                          ? "bg-[#C4B49A]"
+                          : "bg-[#5c5144]"
                     }`}
                     aria-hidden
                   />
                   <p className="mt-1 w-full text-xs font-black tabular-nums leading-tight text-[#FFF8E8] sm:text-sm">
                     {dinero(m.umbralCOP)}
                   </p>
-                  <p
-                    className={`mt-1 w-full text-base font-black tabular-nums leading-none tracking-tight drop-shadow-[0_0_10px_rgba(255,200,28,0.55)] sm:text-lg ${
-                      ok ? "text-[#FFC81C]" : "text-[#FFE08A]"
-                    }`}
-                  >
-                    +{dinero(m.bonoCOP)}
-                  </p>
+                  {superada ? (
+                    <p className="mt-1 text-[9px] font-bold uppercase tracking-wide text-[#9A8B74]">superada</p>
+                  ) : (
+                    <p
+                      className={`mt-1 w-full text-base font-black tabular-nums leading-none tracking-tight sm:text-lg ${
+                        esPremio
+                          ? "text-[#FFC81C] drop-shadow-[0_0_10px_rgba(255,200,28,0.55)]"
+                          : "text-[#FFE08A]"
+                      }`}
+                    >
+                      +{dinero(m.bonoCOP)}
+                    </p>
+                  )}
                 </div>
               );
             })}
@@ -593,7 +605,8 @@ export default function PosPlanBonosArtesanos({
         </div>
 
         <p className="mt-2 text-[10px] leading-snug text-[#E8D5B0]">
-          Al cruzar cada meta: felicitación en pantalla, aviso a todos los POS y emojis para motivar.
+          Solo cuenta la meta más alta del día. El bono no se suma con bronce, plata ni ámbar anteriores.
+          Al alcanzarla hay felicitación en pantalla y un solo aviso a los demás POS.
         </p>
       </section>
 

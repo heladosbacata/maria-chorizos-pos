@@ -97,9 +97,9 @@ export default function BonosArtesanosFranquiciaPanel({ puntoVenta, onVolver }: 
           ) : null}
           <h2 className="text-xl font-black tracking-tight text-gray-900">Bonos Artesanos</h2>
           <p className="mt-1 max-w-xl text-sm text-gray-600">
-            Historial de bonos ganados por cada artesano. Marcá como{" "}
-            <strong>cancelado</strong> cuando ya lo pagaste en la quincena, para no confundir cuentas
-            futuras.
+            Historial de bonos por artesano. En un mismo día solo se paga la meta más alta: si llegó a
+            ámbar, no se suman plata ni bronce de ese día. Marcá como <strong>cancelado</strong> cuando
+            ya lo pagaste en la quincena.
           </p>
         </div>
         <div className="grid grid-cols-2 gap-2 text-right">

@@ -7,6 +7,7 @@ import {
   COL_PLAN_BONOS_ARTESANOS,
   docIdPlanBonosLogro,
   esEmojiFelicitarPlanBonos,
+  logrosSoloMetaMasAltaPorPunto,
   metaPorId,
   type PlanBonosLogroPublicado,
   type PlanBonosMetaId,
@@ -130,7 +131,11 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
         const logro = snapALogro(doc.id, doc.data() as Record<string, unknown>);
         if (logro) logros.push(logro);
       });
-      return res.status(200).json({ ok: true, logros, ymd });
+      return res.status(200).json({
+        ok: true,
+        logros: logrosSoloMetaMasAltaPorPunto(logros),
+        ymd,
+      });
     } catch (e) {
       const msg = e instanceof Error ? e.message : "Error al listar logros.";
       if (/index|FAILED_PRECONDITION/i.test(msg)) {
@@ -139,8 +144,8 @@ export default async function handler(req: NextApiRequest, res: NextApiResponse<
           const logros = snap.docs
             .map((doc) => snapALogro(doc.id, doc.data() as Record<string, unknown>))
             .filter(Boolean) as PlanBonosLogroPublicado[];
-          logros.sort((a, b) => b.createdAtMs - a.createdAtMs);
-          return res.status(200).json({ ok: true, logros: logros.slice(0, 40), ymd });
+          const soloAlta = logrosSoloMetaMasAltaPorPunto(logros);
+          return res.status(200).json({ ok: true, logros: soloAlta.slice(0, 40), ymd });
         } catch (e2) {
           return res.status(500).json({
             ok: false,

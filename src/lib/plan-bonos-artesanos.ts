@@ -228,8 +228,12 @@ export function listarHistorialBonosArtesanos(puntoVenta: string): HistorialBono
   // Migración suave: bonos que solo estaban en la billetera quincenal.
   const bill = leerBilleteraCruda(pv);
   if (bill?.items?.length) {
+    const billItems = compactarItemsBilletera(bill.items);
+    if (billItems.length !== bill.items.length) {
+      guardarBilleteraCruda(pv, { quincenaId: bill.quincenaId, items: billItems });
+    }
     let changed = false;
-    for (const it of bill.items) {
+    for (const it of billItems) {
       if (items.some((h) => h.key === it.key)) continue;
       const meta = metaPorId(it.metaId);
       if (!meta) continue;
@@ -250,7 +254,9 @@ export function listarHistorialBonosArtesanos(puntoVenta: string): HistorialBono
     }
     if (changed) guardarHistorialCrudo(pv, items);
   }
-  return [...items]
+  const compacto = compactarHistorialMetaMasAlta(items);
+  if (compacto.length !== items.length) guardarHistorialCrudo(pv, compacto);
+  return [...compacto]
     .filter((it) => planBonosYaIniciado(it.ymd))
     .sort((a, b) => {
       if (a.ymd !== b.ymd) return b.ymd.localeCompare(a.ymd);
@@ -280,14 +286,16 @@ export function marcarBonoArtesanosCancelado(
   const pv = puntoVenta.trim();
   if (!pv || !bonoId.trim()) return listarHistorialBonosArtesanos(pv);
   const items = leerHistorialCrudo(pv);
-  const next = items.map((it) => {
-    if (it.id !== bonoId) return it;
-    return {
-      ...it,
-      cancelado,
-      canceladoAtMs: cancelado ? Date.now() : undefined,
-    };
-  });
+  const next = bonosSoloMetaMasAltaPorArtesanoDia(
+    items.map((it) => {
+      if (it.id !== bonoId) return it;
+      return {
+        ...it,
+        cancelado,
+        canceladoAtMs: cancelado ? Date.now() : undefined,
+      };
+    })
+  );
   guardarHistorialCrudo(pv, next);
 
   const qHoy = idQuincenaColombia(ymdHoy);
@@ -311,6 +319,71 @@ export function marcarBonoArtesanosCancelado(
   return [...next].sort((a, b) => b.ymd.localeCompare(a.ymd));
 }
 
+export function nombreArtesanoClave(nombre?: string | null): string {
+  const limpio = (nombre ?? "").trim().toLowerCase().replace(/\s+/g, " ");
+  return limpio || "artesano del turno";
+}
+
+/** Umbral de la meta; si el id viejo no se reconoce, usa el valor del bono. */
+export function rangoMetaBono(metaId: string, bonoCOP: number): number {
+  const umbral = metaPorId(metaId)?.umbralCOP ?? 0;
+  return umbral > 0 ? umbral : Math.max(0, bonoCOP);
+}
+
+/**
+ * Un bono por artesano y por día: el de la meta más alta.
+ * Ámbar no se suma con plata ni bronce del mismo día. Otro artesano, u otro día, se conserva.
+ */
+export function bonosSoloMetaMasAltaPorArtesanoDia<
+  T extends {
+    ymd: string;
+    metaId: string;
+    bonoCOP: number;
+    artesanoNombre?: string | null;
+    registradoAtMs?: number;
+  },
+>(items: T[]): T[] {
+  const mejor = new Map<string, T>();
+  for (const it of items) {
+    if (!it?.ymd || !it.metaId) continue;
+    const clave = `${it.ymd.trim()}|${nombreArtesanoClave(it.artesanoNombre)}`;
+    const prev = mejor.get(clave);
+    if (!prev) {
+      mejor.set(clave, it);
+      continue;
+    }
+    const rango = rangoMetaBono(it.metaId, it.bonoCOP);
+    const rangoPrev = rangoMetaBono(prev.metaId, prev.bonoCOP);
+    if (rango > rangoPrev || (rango === rangoPrev && (it.registradoAtMs ?? 0) >= (prev.registradoAtMs ?? 0))) {
+      mejor.set(clave, it);
+    }
+  }
+  return [...mejor.values()];
+}
+
+function compactarHistorialMetaMasAlta(items: HistorialBonoArtesanos[]): HistorialBonoArtesanos[] {
+  return bonosSoloMetaMasAltaPorArtesanoDia(items);
+}
+
+function quitarHistorialInferiorDelDia(
+  puntoVenta: string,
+  ymd: string,
+  umbralGanador: number,
+  artesanoNombre?: string
+): void {
+  const clave = nombreArtesanoClave(artesanoNombre);
+  const items = leerHistorialCrudo(puntoVenta);
+  const next = items.filter((it) => {
+    if (it.ymd !== ymd || nombreArtesanoClave(it.artesanoNombre) !== clave) return true;
+    return rangoMetaBono(it.metaId, it.bonoCOP) >= umbralGanador;
+  });
+  if (next.length !== items.length) guardarHistorialCrudo(puntoVenta, next);
+}
+
+function compactarItemsBilletera(items: BilleteraItemArtesanos[]): BilleteraItemArtesanos[] {
+  return bonosSoloMetaMasAltaPorArtesanoDia(items);
+}
+
 function upsertHistorialBono(
   puntoVenta: string,
   meta: PlanBonosMeta,
@@ -322,11 +395,22 @@ function upsertHistorialBono(
   if (!planBonosYaIniciado(y)) return;
   const qId = idQuincenaColombia(y);
   if (!pv || qId === "invalid") return;
-  const key = `${y}:${meta.id}`;
-  const id = `${pv.toLowerCase().replace(/\s+/g, "_").slice(0, 40)}_${key}`;
-  const items = leerHistorialCrudo(pv);
-  if (items.some((it) => it.id === id || it.key === key)) return;
   const nombre = artesanoNombre?.trim() || "Artesano del turno";
+  const key = `${y}:${meta.id}:${nombreArtesanoClave(nombre)}`;
+  const id = `${pv.toLowerCase().replace(/\s+/g, "_").slice(0, 40)}_${key}`.replace(/\s+/g, "_");
+  const items = leerHistorialCrudo(pv);
+  if (
+    items.some(
+      (it) =>
+        it.id === id ||
+        it.key === key ||
+        (it.ymd === y &&
+          it.metaId === meta.id &&
+          nombreArtesanoClave(it.artesanoNombre) === nombreArtesanoClave(nombre))
+    )
+  ) {
+    return;
+  }
   items.push({
     id,
     key,
@@ -389,21 +473,28 @@ export function leerBilleteraArtesanos(puntoVenta: string, ymd: string): Billete
       .filter((h) => h.cancelado)
       .map((h) => h.key)
   );
-  const items = cruda.items.filter(
+  const filtrados = cruda.items.filter(
     (it) =>
       it &&
       typeof it.bonoCOP === "number" &&
       !cancelados.has(it.key) &&
       planBonosYaIniciado(it.ymd)
   );
+  const items = compactarItemsBilletera(filtrados);
+  if (
+    items.length !== filtrados.length ||
+    items.some((it) => !filtrados.some((f) => f.key === it.key))
+  ) {
+    guardarBilleteraCruda(pv, { quincenaId: qId, items });
+  }
   const totalCOP = items.reduce((s, it) => s + Math.max(0, it.bonoCOP), 0);
   return { quincenaId: qId, items, totalCOP };
 }
 
 /**
- * Acumula un bono ganado en la billetera de la quincena (idempotente por día+meta)
- * y lo deja en el historial del franquiciado.
- * Solo suma desde PLAN_BONOS_INICIO_YMD. Al pasar de quincena, la billetera se reinicia.
+ * Deja en la billetera solo la meta más alta del día.
+ * Si ese día ya hay una meta superior, no suma las anteriores.
+ * Solo registra desde PLAN_BONOS_INICIO_YMD. Al pasar de quincena, la billetera se reinicia.
  */
 export function registrarBonoEnBilletera(
   puntoVenta: string,
@@ -420,19 +511,45 @@ export function registrarBonoEnBilletera(
   if (!planBonosYaIniciado(y)) {
     return leerBilleteraArtesanos(pv, y);
   }
-  upsertHistorialBono(pv, meta, y, artesanoNombre);
+  const umbral = meta.umbralCOP;
+  const claveArtesano = nombreArtesanoClave(artesanoNombre);
+  const historial = leerHistorialCrudo(pv);
   const actual = leerBilleteraArtesanos(pv, y);
-  const key = `${y}:${meta.id}`;
-  if (actual.items.some((it) => it.key === key)) {
-    return actual;
+  const mismoDia = (ymdItem: string, artesanoItem?: string | null) =>
+    ymdItem === y && nombreArtesanoClave(artesanoItem) === claveArtesano;
+  const hayMetaSuperior =
+    historial.some(
+      (it) => mismoDia(it.ymd, it.artesanoNombre) && rangoMetaBono(it.metaId, it.bonoCOP) > umbral
+    ) ||
+    actual.items.some(
+      (it) => mismoDia(it.ymd, it.artesanoNombre) && rangoMetaBono(it.metaId, it.bonoCOP) > umbral
+    );
+  if (hayMetaSuperior) return actual;
+
+  quitarHistorialInferiorDelDia(pv, y, umbral, artesanoNombre);
+  upsertHistorialBono(pv, meta, y, artesanoNombre);
+  const key = `${y}:${meta.id}:${claveArtesano}`;
+  const esEsteBono = (it: { key: string; ymd: string; metaId: string; artesanoNombre?: string | null }) =>
+    it.key === key ||
+    (it.ymd === y && it.metaId === meta.id && nombreArtesanoClave(it.artesanoNombre) === claveArtesano);
+  const sinInferiores = actual.items.filter((it) => {
+    if (!mismoDia(it.ymd, it.artesanoNombre)) return true;
+    return rangoMetaBono(it.metaId, it.bonoCOP) >= umbral;
+  });
+  if (sinInferiores.some(esEsteBono)) {
+    if (sinInferiores.length !== actual.items.length) {
+      guardarBilleteraCruda(pv, { quincenaId: qId, items: sinInferiores });
+    }
+    const totalCOP = sinInferiores.reduce((s, it) => s + it.bonoCOP, 0);
+    return { quincenaId: qId, items: sinInferiores, totalCOP };
   }
   // Si ya estaba cancelado en historial, no vuelve a la billetera.
-  const hist = leerHistorialCrudo(pv).find((it) => it.key === key);
+  const hist = leerHistorialCrudo(pv).find(esEsteBono);
   if (hist?.cancelado) {
-    return actual;
+    return { ...actual, items: sinInferiores, totalCOP: sinInferiores.reduce((s, it) => s + it.bonoCOP, 0) };
   }
   const items: BilleteraItemArtesanos[] = [
-    ...actual.items,
+    ...sinInferiores,
     {
       key,
       metaId: meta.id,
@@ -453,9 +570,38 @@ export function pctBarraPlanBonos(ventaCOP: number, maxCOP = PLAN_BONOS_ESCALA_M
   return Math.min(100, Math.round((ventaCOP / maxCOP) * 1000) / 10);
 }
 
-export function metasAlcanzadas(ventaCOP: number): PlanBonosMeta[] {
+/** Solo la meta más alta cumplida. Bronce, plata y ámbar no se acumulan encima de una superior. */
+export function metaMasAltaAlcanzada(ventaCOP: number): PlanBonosMeta | null {
   const v = Number.isFinite(ventaCOP) ? ventaCOP : 0;
-  return PLAN_BONOS_ARTESANOS_METAS.filter((m) => v >= m.umbralCOP);
+  let mejor: PlanBonosMeta | null = null;
+  for (const m of PLAN_BONOS_ARTESANOS_METAS) {
+    if (v >= m.umbralCOP && (!mejor || m.umbralCOP > mejor.umbralCOP)) mejor = m;
+  }
+  return mejor;
+}
+
+export function metasAlcanzadas(ventaCOP: number): PlanBonosMeta[] {
+  const alta = metaMasAltaAlcanzada(ventaCOP);
+  return alta ? [alta] : [];
+}
+
+/** Un aviso por punto: el del umbral más alto del día. */
+export function logrosSoloMetaMasAltaPorPunto(
+  logros: PlanBonosLogroPublicado[]
+): PlanBonosLogroPublicado[] {
+  const mejor = new Map<string, PlanBonosLogroPublicado>();
+  for (const logro of logros) {
+    const clave = logro.puntoVenta.trim().toLowerCase().replace(/\s+/g, " ");
+    const prev = mejor.get(clave);
+    if (
+      !prev ||
+      logro.umbralCOP > prev.umbralCOP ||
+      (logro.umbralCOP === prev.umbralCOP && logro.createdAtMs >= prev.createdAtMs)
+    ) {
+      mejor.set(clave, logro);
+    }
+  }
+  return [...mejor.values()].sort((a, b) => b.createdAtMs - a.createdAtMs);
 }
 
 export function storageKeyLogroLocal(puntoVenta: string, ymd: string, metaId: PlanBonosMetaId): string {

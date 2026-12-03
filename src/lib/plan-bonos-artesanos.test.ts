@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import {
+  bonosSoloMetaMasAltaPorArtesanoDia,
   docIdPlanBonosLogro,
   esEmojiFelicitarPlanBonos,
   idQuincenaColombia,
+  logrosSoloMetaMasAltaPorPunto,
   metasAlcanzadas,
   pctBarraPlanBonos,
   planBonosYaIniciado,
@@ -19,21 +21,75 @@ describe("plan-bonos-artesanos", () => {
     expect(pctBarraPlanBonos(1_200_000)).toBe(100);
   });
 
-  it("detecta metas alcanzadas en cascada", () => {
+  it("reconoce solo la meta más alta cumplida", () => {
     expect(metasAlcanzadas(499_999)).toHaveLength(0);
     expect(metasAlcanzadas(500_000).map((m) => m.id)).toEqual(["bronce_500"]);
-    expect(metasAlcanzadas(700_000).map((m) => m.id)).toEqual(["bronce_500", "plata_700"]);
-    expect(metasAlcanzadas(800_000).map((m) => m.id)).toEqual([
-      "bronce_500",
-      "plata_700",
-      "ambar_800",
+    expect(metasAlcanzadas(700_000).map((m) => m.id)).toEqual(["plata_700"]);
+    expect(metasAlcanzadas(800_000).map((m) => m.id)).toEqual(["ambar_800"]);
+    expect(metasAlcanzadas(1_000_000).map((m) => m.id)).toEqual(["oro_1000"]);
+    expect(metasAlcanzadas(1_500_000).map((m) => m.id)).toEqual(["oro_1000"]);
+  });
+
+  it("avisa una sola meta por punto: la de mayor umbral", () => {
+    const base = {
+      umbralCOP: 500_000,
+      bonoCOP: 10_000,
+      etiqueta: "Meta bronce",
+      tono: "bronce" as const,
+      puntoVenta: "Chapinero",
+      ventaAlcanzada: 900_000,
+      ymd: "2026-12-02",
+      createdAtMs: 1,
+    };
+    const visibles = logrosSoloMetaMasAltaPorPunto([
+      { ...base, id: "a", metaId: "bronce_500" },
+      {
+        ...base,
+        id: "b",
+        metaId: "ambar_800",
+        umbralCOP: 800_000,
+        bonoCOP: 30_000,
+        etiqueta: "Meta ámbar",
+        tono: "ambar",
+        createdAtMs: 2,
+      },
+      {
+        ...base,
+        id: "c",
+        metaId: "oro_1000",
+        umbralCOP: 1_000_000,
+        bonoCOP: 100_000,
+        etiqueta: "Bono de oro",
+        tono: "oro",
+        puntoVenta: "Usaquén",
+        createdAtMs: 3,
+      },
     ]);
-    expect(metasAlcanzadas(1_000_000).map((m) => m.id)).toEqual([
-      "bronce_500",
-      "plata_700",
-      "ambar_800",
+    expect(visibles.map((l) => l.id)).toEqual(["c", "b"]);
+  });
+
+  it("no suma plata ni bronce el mismo día en que ya hay ámbar u oro", () => {
+    const lista = bonosSoloMetaMasAltaPorArtesanoDia([
+      { ymd: "2026-11-27", metaId: "ambar_800", bonoCOP: 30_000, artesanoNombre: "Anabel Ruiz Lugo" },
+      { ymd: "2026-11-27", metaId: "plata_700", bonoCOP: 20_000, artesanoNombre: "Anabel Ruiz Lugo" },
+      { ymd: "2026-11-27", metaId: "bronce_500", bonoCOP: 10_000, artesanoNombre: "Anabel Ruiz Lugo" },
+      { ymd: "2026-11-20", metaId: "bronce_500", bonoCOP: 10_000, artesanoNombre: "Anabel Ruiz Lugo" },
+      { ymd: "2026-11-06", metaId: "bronce_500", bonoCOP: 10_000, artesanoNombre: "Anabel Ruiz Lugo" },
+      { ymd: "2026-10-29", metaId: "bronce_500", bonoCOP: 10_000, artesanoNombre: "Anabel Ruiz Lugo", registradoAtMs: 1 },
+      { ymd: "2026-10-29", metaId: "bronce_500", bonoCOP: 10_000, artesanoNombre: "Anabel Ruiz Lugo", registradoAtMs: 2 },
+      { ymd: "2026-11-29", metaId: "oro_1000", bonoCOP: 100_000, artesanoNombre: "Daniela Jordan Hurtado" },
+      { ymd: "2026-11-29", metaId: "ambar_800", bonoCOP: 30_000, artesanoNombre: "Daniela Jordan Hurtado" },
+      { ymd: "2026-11-27", metaId: "bronce_500", bonoCOP: 10_000, artesanoNombre: "Otra Artesana" },
+    ]);
+
+    const anabel = lista.filter((b) => b.artesanoNombre === "Anabel Ruiz Lugo");
+    expect(anabel.filter((b) => b.ymd === "2026-11-27").map((b) => b.metaId)).toEqual(["ambar_800"]);
+    expect(anabel.filter((b) => b.ymd === "2026-10-29")).toHaveLength(1);
+    expect(anabel.reduce((s, b) => s + b.bonoCOP, 0)).toBe(60_000);
+    expect(lista.filter((b) => b.artesanoNombre === "Daniela Jordan Hurtado").map((b) => b.metaId)).toEqual([
       "oro_1000",
     ]);
+    expect(lista.some((b) => b.artesanoNombre === "Otra Artesana" && b.ymd === "2026-11-27")).toBe(true);
   });
 
   it("indica la siguiente meta pendiente", () => {
