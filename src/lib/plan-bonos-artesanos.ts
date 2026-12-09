@@ -358,7 +358,7 @@ export function bonosSoloMetaMasAltaPorArtesanoDia<
       mejor.set(clave, it);
     }
   }
-  return [...mejor.values()];
+  return Array.from(mejor.values());
 }
 
 function compactarHistorialMetaMasAlta(items: HistorialBonoArtesanos[]): HistorialBonoArtesanos[] {
@@ -601,7 +601,7 @@ export function logrosSoloMetaMasAltaPorPunto(
       mejor.set(clave, logro);
     }
   }
-  return [...mejor.values()].sort((a, b) => b.createdAtMs - a.createdAtMs);
+  return Array.from(mejor.values()).sort((a, b) => b.createdAtMs - a.createdAtMs);
 }
 
 export function storageKeyLogroLocal(puntoVenta: string, ymd: string, metaId: PlanBonosMetaId): string {
