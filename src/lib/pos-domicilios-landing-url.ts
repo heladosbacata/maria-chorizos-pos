@@ -1,5 +1,6 @@
 /** URL del landing de pedidos web/QR para un punto de venta. */
 import { slugDomiciliosPuntoVenta } from "@/lib/pos-domicilios-slug";
+import { remapPuntoVentaQrDomicilios } from "@/lib/posDomiciliosQrRemap";
 
 /** Dominio del proyecto POS (no WMS). pedidos.* hoy puede apuntar mal en DNS. */
 const POS_DOMICILIOS_PUBLIC_URL = "https://pos.mariachorizos.com/domicilios";
@@ -16,7 +17,7 @@ function esUrlLocalhost(url: string): boolean {
 
 export function construirLandingPedidosUrl(puntoVenta: string, origin?: string): string {
   const baseEnv = process.env.NEXT_PUBLIC_POS_LANDING_PEDIDOS_URL?.trim();
-  const pv = puntoVenta.trim();
+  const pv = remapPuntoVentaQrDomicilios(puntoVenta).trim();
   const originBase = origin && /^https?:\/\//i.test(origin) ? `${origin.replace(/\/$/, "")}/domicilios` : "";
   const envBase =
     baseEnv && /^https?:\/\//i.test(baseEnv) && !esUrlLocalhost(baseEnv) ? baseEnv : "";
