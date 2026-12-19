@@ -12,14 +12,12 @@ export function payloadTicketDesdeVenta(
   const fechaHora = Number.isNaN(t.getTime()) ? v.isoTimestamp : fechaHoraColombia(t);
   const tieneFe = Boolean(v.facturaElectronicaCufe?.trim() || v.facturaElectronicaNumero?.trim());
   const alCobro = v.tipoComprobanteAlCobro;
-  let tipoComprobanteLabel: string;
-  if (alCobro === "factura_electronica") {
-    tipoComprobanteLabel = tieneFe ? "Factura electrónica (DIAN)" : "Factura electrónica — pendiente DIAN";
-  } else if (alCobro === "documento_interno") {
-    tipoComprobanteLabel = "Doc. interno (recibo POS)";
-  } else {
-    tipoComprobanteLabel = tieneFe ? "Factura electrónica (DIAN)" : "Recibo POS";
-  }
+  const esFactura = alCobro === "factura_electronica" || tieneFe;
+  const tipoComprobanteLabel = esFactura
+    ? tieneFe
+      ? "Factura electrónica"
+      : "Factura electrónica — pendiente DIAN"
+    : "Documento equivalente";
   const copia = opts?.copia === true;
   const cliente =
     v.clienteNombreVenta?.trim() ||
@@ -31,7 +29,13 @@ export function payloadTicketDesdeVenta(
     : notaBase || "Gracias por elegirnos — calidad y sabor en cada visita.";
 
   return {
-    titulo: copia ? "TICKET DE VENTA (copia)" : "TICKET DE VENTA",
+    titulo: copia
+      ? esFactura
+        ? "FACTURA ELECTRONICA (copia)"
+        : "DOCUMENTO EQUIVALENTE (copia)"
+      : esFactura
+        ? "FACTURA ELECTRONICA"
+        : "DOCUMENTO EQUIVALENTE",
     puntoVenta: v.puntoVenta,
     precuentaNombre: "Recibo",
     fechaHora,

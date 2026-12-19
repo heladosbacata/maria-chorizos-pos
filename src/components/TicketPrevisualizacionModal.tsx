@@ -209,6 +209,18 @@ export default function TicketPrevisualizacionModal({
                 <dt className="shrink-0 text-black">Punto de venta</dt>
                 <dd className="text-right font-extrabold text-black">{ticket.puntoVenta}</dd>
               </div>
+              {ticket.franquiciadoNombre?.trim() ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="shrink-0 text-black">Franquiciado</dt>
+                  <dd className="text-right font-extrabold text-black">{ticket.franquiciadoNombre.trim()}</dd>
+                </div>
+              ) : null}
+              {ticket.franquiciadoDocumento?.trim() ? (
+                <div className="flex justify-between gap-2">
+                  <dt className="shrink-0 text-black">Documento</dt>
+                  <dd className="text-right font-extrabold text-black">{ticket.franquiciadoDocumento.trim()}</dd>
+                </div>
+              ) : null}
               <div className="flex justify-between gap-2">
                 <dt className="shrink-0 text-black">Cuenta</dt>
                 <dd className="text-right font-extrabold text-black">{ticket.precuentaNombre}</dd>
@@ -218,7 +230,7 @@ export default function TicketPrevisualizacionModal({
                 <dd className="text-right font-extrabold text-black">{ticket.clienteNombre}</dd>
               </div>
               <div className="flex justify-between gap-2">
-                <dt className="shrink-0 text-black">Documento</dt>
+                <dt className="shrink-0 text-black">Comprobante</dt>
                 <dd className="text-right font-extrabold text-black">{ticket.tipoComprobanteLabel}</dd>
               </div>
               <div className="flex justify-between gap-2">

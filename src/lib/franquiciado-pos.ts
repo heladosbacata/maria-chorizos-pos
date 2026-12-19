@@ -1,3 +1,6 @@
+import { auth } from "@/lib/firebase";
+import type { TicketVentaPayload } from "@/types/impresion-pos";
+
 /**
  * Ficha de franquiciado devuelta por el WMS (campos flexibles).
  */
@@ -113,6 +116,86 @@ export function emailDesdeFichaFranquiciado(
     }
   }
   return null;
+}
+
+function claveFicha(key: string): string {
+  return key
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[_-]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .toUpperCase();
+}
+
+function textoFicha(ficha: FranquiciadoFicha, claves: string[]): string {
+  const buscadas = new Set(claves.map(claveFicha));
+  for (const [key, val] of Object.entries(ficha)) {
+    if (!buscadas.has(claveFicha(key))) continue;
+    if (typeof val === "string" && val.trim()) return val.trim();
+    if (typeof val === "number" && Number.isFinite(val)) return String(val);
+  }
+  return "";
+}
+
+/** Nombre y documento del franquiciado para la tirilla (hoja ID_Franquiciados). */
+export function datosTirillaDesdeFichaFranquiciado(
+  ficha: FranquiciadoFicha | null | undefined
+): { nombre: string; documento: string } | null {
+  if (!ficha || typeof ficha !== "object") return null;
+  const nombre = textoFicha(ficha, [
+    "NOMBRE FRANQUICIADO",
+    "NOMBRE_FRANQUICIADO",
+    "FRANQUICIADO",
+    "RAZON SOCIAL",
+    "RAZON_SOCIAL",
+    "NOMBRE",
+  ]);
+  const documento = textoFicha(ficha, [
+    "NIT",
+    "NIT FRANQUICIADO",
+    "DOCUMENTO",
+    "CEDULA",
+    "CC",
+    "NUMERO DOCUMENTO",
+  ]);
+  if (!nombre && !documento) return null;
+  return { nombre, documento };
+}
+
+const CACHE_TIRILLA_MS = 10 * 60 * 1000;
+let cacheTirilla: { puntoVenta: string; nombre: string; documento: string; at: number } | null = null;
+
+/** Completa nombre y documento del franquiciado si la tirilla todavía no los trae. */
+export async function completarDatosFranquiciadoTicket(
+  ticket: TicketVentaPayload
+): Promise<TicketVentaPayload> {
+  if (ticket.franquiciadoNombre?.trim() && ticket.franquiciadoDocumento?.trim()) return ticket;
+  const puntoVenta = ticket.puntoVenta.trim();
+  if (!puntoVenta || typeof window === "undefined") return ticket;
+
+  const ahora = Date.now();
+  let datos =
+    cacheTirilla && cacheTirilla.puntoVenta === puntoVenta && ahora - cacheTirilla.at < CACHE_TIRILLA_MS
+      ? { nombre: cacheTirilla.nombre, documento: cacheTirilla.documento }
+      : null;
+  if (!datos) {
+    const token = await auth?.currentUser?.getIdToken().catch(() => null);
+    if (!token) return ticket;
+    const r = await getFranquiciadoPorPuntoVenta(puntoVenta, token);
+    const extraido = r.ok ? datosTirillaDesdeFichaFranquiciado(r.franquiciado) : null;
+    if (!extraido) return ticket;
+    datos = extraido;
+    cacheTirilla = { puntoVenta, nombre: extraido.nombre, documento: extraido.documento, at: ahora };
+  }
+
+  return {
+    ...ticket,
+    ...(!ticket.franquiciadoNombre?.trim() && datos.nombre ? { franquiciadoNombre: datos.nombre } : {}),
+    ...(!ticket.franquiciadoDocumento?.trim() && datos.documento
+      ? { franquiciadoDocumento: datos.documento }
+      : {}),
+  };
 }
 
 export function formatoEtiquetaFicha(key: string): string {

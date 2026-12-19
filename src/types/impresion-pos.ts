@@ -32,6 +32,10 @@ export interface TicketVentaPayload {
   precuentaNombre: string;
   fechaHora: string;
   clienteNombre: string;
+  /** Nombre del franquiciado del punto (ID_Franquiciados o razón social DIAN). */
+  franquiciadoNombre?: string;
+  /** NIT o documento del franquiciado. */
+  franquiciadoDocumento?: string;
   tipoComprobanteLabel: string;
   vendedorLabel: string;
   lineas: TicketVentaLinea[];

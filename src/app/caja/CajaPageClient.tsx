@@ -236,7 +236,11 @@ import {
   quitarCorreoInformeCierre,
   type CorreosInformeCierrePersistidos,
 } from "@/lib/informe-cierre-correos-persistidos";
-import { emailDesdeFichaFranquiciado, getFranquiciadoPorPuntoVenta } from "@/lib/franquiciado-pos";
+import {
+  datosTirillaDesdeFichaFranquiciado,
+  emailDesdeFichaFranquiciado,
+  getFranquiciadoPorPuntoVenta,
+} from "@/lib/franquiciado-pos";
 import {
   clearPosGebOnboarding,
   markPosGebTutorialCompleted,
@@ -394,7 +398,7 @@ function itemEsPremioClubMillas(it: ItemCuenta): boolean {
 }
 
 function etiquetaTipoComprobanteTicket(t: TipoComprobanteVenta): string {
-  return t === "documento_interno" ? "Doc. interno" : "Factura electrónica de venta";
+  return t === "documento_interno" ? "Documento equivalente" : "Factura electrónica";
 }
 
 type ModuloActivo =
@@ -423,6 +427,10 @@ export default function CajaPageClient() {
     user?.uid,
     Boolean(user && !esContadorInvitado(user.role))
   );
+  const [datosFranquiciadoTirilla, setDatosFranquiciadoTirilla] = useState<{
+    nombre: string;
+    documento: string;
+  } | null>(null);
   const router = useRouter();
   const [fotoPerfil, setFotoPerfil] = useState<string | null>(null);
 
@@ -431,6 +439,26 @@ export default function CajaPageClient() {
       router.replace("/");
     }
   }, [loading, user, router]);
+
+  useEffect(() => {
+    const pv = user?.puntoVenta?.trim();
+    if (!pv || !user || esContadorInvitado(user.role)) {
+      setDatosFranquiciadoTirilla(null);
+      return;
+    }
+    let cancelado = false;
+    void (async () => {
+      const token = await auth?.currentUser?.getIdToken().catch(() => null);
+      if (!token || cancelado) return;
+      const r = await getFranquiciadoPorPuntoVenta(pv, token);
+      if (cancelado || !r.ok) return;
+      const datos = datosTirillaDesdeFichaFranquiciado(r.franquiciado);
+      if (datos) setDatosFranquiciadoTirilla(datos);
+    })();
+    return () => {
+      cancelado = true;
+    };
+  }, [user]);
 
   /** Conecta QZ al entrar a caja para que el primer ticket no espere el websocket. */
   useEffect(() => {
@@ -2005,19 +2033,25 @@ export default function CajaPageClient() {
   const totalCuentaActiva = itemsCuentaActiva.reduce((sum, i) => sum + totalLineaItem(i), 0);
 
   const construirPayloadTicket = useCallback(
-    (titulo: string, items: ItemCuenta[], notaPie?: string): TicketVentaPayload | null => {
+    (_titulo: string, items: ItemCuenta[], notaPie?: string): TicketVentaPayload | null => {
       const pv = user?.puntoVenta?.trim();
       if (!pv) return null;
       const total = items.reduce((s, i) => s + totalLineaItem(i), 0);
       const nombrePrecuenta = precuentas.find((p) => p.id === activePrecuentaId)?.nombre ?? "Cuenta";
       const vendedorTicket =
         cajeroTurnoActivo?.nombreDisplay?.trim() || user?.email?.split("@")[0]?.trim() || "—";
+      const esFactura = tipoComprobante === "factura_electronica";
+      const nombreFranquiciado = datosFranquiciadoTirilla?.nombre.trim() || "";
+      const documentoFranquiciado =
+        datosFranquiciadoTirilla?.documento.trim() || dianCaja.emisorNit.trim();
       return {
-        titulo,
+        titulo: esFactura ? "FACTURA ELECTRONICA" : "DOCUMENTO EQUIVALENTE",
         puntoVenta: pv,
         precuentaNombre: nombrePrecuenta,
         fechaHora: fechaHoraColombia(new Date()),
         clienteNombre: clienteActivoPrecuenta.nombreDisplay,
+        ...(nombreFranquiciado ? { franquiciadoNombre: nombreFranquiciado } : {}),
+        ...(documentoFranquiciado ? { franquiciadoDocumento: documentoFranquiciado } : {}),
         tipoComprobanteLabel: etiquetaTipoComprobanteTicket(tipoComprobante),
         vendedorLabel: vendedorTicket,
         lineas: lineasTicketDesdeItemsCuenta(items),
@@ -2038,6 +2072,8 @@ export default function CajaPageClient() {
       cajeroTurnoActivo?.nombreDisplay,
       clienteActivoPrecuenta,
       tipoComprobante,
+      datosFranquiciadoTirilla,
+      dianCaja.emisorNit,
     ]
   );
 
@@ -2823,8 +2859,12 @@ export default function CajaPageClient() {
                 enviadoAt: rFe.enviadoAt,
                 ...(cufeQrContenido ? { qrContenido: cufeQrContenido } : {}),
                 ...(cufeQrDataUrl ? { qrDataUrl: cufeQrDataUrl } : {}),
-                emisorNombre: `María Chorizos · ${pv}`,
-                ...(dianMeta.emisorNit?.trim() ? { emisorNit: dianMeta.emisorNit.trim() } : {}),
+                emisorNombre: datosFranquiciadoTirilla?.nombre.trim() || `María Chorizos · ${pv}`,
+                ...(dianMeta.emisorNit?.trim()
+                  ? { emisorNit: dianMeta.emisorNit.trim() }
+                  : datosFranquiciadoTirilla?.documento.trim()
+                    ? { emisorNit: datosFranquiciadoTirilla.documento.trim() }
+                    : {}),
                 adquirenteNombre: clienteNombreFe,
                 adquirenteNit: clienteNitFe,
                 ...(dianMeta.resolucionNumero?.trim() ? { resolucionNumero: dianMeta.resolucionNumero.trim() } : {}),

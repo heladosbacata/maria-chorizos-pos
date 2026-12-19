@@ -32,6 +32,7 @@ import {
 import { aplicarPieClubMillasEnTicket } from "@/lib/club-millas-invitacion-ticket";
 import { enriquecerTicketConQrDomicilios } from "@/lib/domicilios-qr-ticket";
 import { payloadTicketDesdeVenta } from "@/lib/pos-ticket-desde-venta";
+import { completarDatosFranquiciadoTicket } from "@/lib/franquiciado-pos";
 import type { TicketVentaPayload } from "@/types/impresion-pos";
 import {
   construirFilasDocumentosPos,
@@ -482,6 +483,7 @@ export default function VentasDocumentosPosPanel({
       const base = payloadTicketDesdeVenta(v);
       let t = await enriquecerTicketConQrDomicilios(base);
       t = await aplicarPieClubMillasEnTicket(t);
+      t = await completarDatosFranquiciadoTicket(t);
       setTicketConsulta(t);
     })();
   }, []);
@@ -494,9 +496,12 @@ export default function VentasDocumentosPosPanel({
       const reservada = prefs.metodo === "directa" ? reservarVentanaTicketNavegador() : null;
       let payload = await enriquecerTicketConQrDomicilios({
         ...ticketConsulta,
-        titulo: "TICKET DE VENTA (copia)",
+        titulo: ticketConsulta.titulo.includes("(copia)")
+          ? ticketConsulta.titulo
+          : `${ticketConsulta.titulo} (copia)`,
       });
       payload = await aplicarPieClubMillasEnTicket(payload);
+      payload = await completarDatosFranquiciadoTicket(payload);
       if (prefs.metodo === "directa") {
         try {
           await imprimirTicketConQz(prefs, payload);

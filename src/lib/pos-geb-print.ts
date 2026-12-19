@@ -99,6 +99,8 @@ export function construirTextoTicketPlano(
   rows.push(center("POS GEB"));
   rows.push("-".repeat(W));
   rows.push(line(`PV: ${payload.puntoVenta}`));
+  for (const fila of filasCampoTicket("Franquiciado", payload.franquiciadoNombre, W)) rows.push(fila);
+  for (const fila of filasCampoTicket("Documento", payload.franquiciadoDocumento, W)) rows.push(fila);
   rows.push(line(`Cuenta: ${payload.precuentaNombre}`));
   rows.push(line(payload.fechaHora));
   if (esFacturaElectronica) {
@@ -112,7 +114,7 @@ export function construirTextoTicketPlano(
   } else {
     rows.push(line(`Cliente: ${payload.clienteNombre}`));
   }
-  rows.push(line(`Doc: ${payload.tipoComprobanteLabel}`));
+  for (const fila of filasCampoTicket("Comprobante", payload.tipoComprobanteLabel, W)) rows.push(fila);
   rows.push(line(`Vendedor: ${payload.vendedorLabel}`));
   rows.push("-".repeat(W));
   for (const l of payload.lineas) {
@@ -203,6 +205,15 @@ function escPosQrCodigo(payloadUtf8: string): string {
 
 function escPosAlinearCentro(): string {
   return "\x1B\x61\x01";
+}
+
+function filasCampoTicket(etiqueta: string, valor: string | undefined, ancho: number): string[] {
+  const texto = valor?.trim();
+  if (!texto) return [];
+  const full = textoTicketSeguro(`${etiqueta}: ${texto}`);
+  const out: string[] = [];
+  for (let i = 0; i < full.length; i += ancho) out.push(full.slice(i, i + ancho).padEnd(ancho));
+  return out;
 }
 
 function escPosAlinearIzq(): string {
@@ -1137,9 +1148,19 @@ function construirHtmlTirillaTicket(
   <div class="rule"></div>
   <div class="meta">
     <div class="meta-row"><span class="meta-k">Punto de venta</span><span class="meta-v">${escapeHtml(p.puntoVenta)}</span></div>
+    ${
+      p.franquiciadoNombre?.trim()
+        ? `<div class="meta-row"><span class="meta-k">Franquiciado</span><span class="meta-v">${escapeHtml(p.franquiciadoNombre.trim())}</span></div>`
+        : ""
+    }
+    ${
+      p.franquiciadoDocumento?.trim()
+        ? `<div class="meta-row"><span class="meta-k">Documento</span><span class="meta-v">${escapeHtml(p.franquiciadoDocumento.trim())}</span></div>`
+        : ""
+    }
     <div class="meta-row"><span class="meta-k">Cuenta</span><span class="meta-v">${escapeHtml(p.precuentaNombre)}</span></div>
     <div class="meta-row"><span class="meta-k">Cliente</span><span class="meta-v">${escapeHtml(p.clienteNombre)}</span></div>
-    <div class="meta-row"><span class="meta-k">Documento</span><span class="meta-v">${escapeHtml(p.tipoComprobanteLabel)}</span></div>
+    <div class="meta-row"><span class="meta-k">Comprobante</span><span class="meta-v">${escapeHtml(p.tipoComprobanteLabel)}</span></div>
     <div class="meta-row"><span class="meta-k">Vendedor</span><span class="meta-v">${escapeHtml(p.vendedorLabel)}</span></div>
   </div>
   <div class="rule"></div>
@@ -1333,11 +1354,15 @@ export async function imprimirTicketVenta(
   payload: TicketVentaPayload,
   opciones?: OpcionesImpresionTicket
 ): Promise<void> {
+  const conFranquiciado =
+    typeof window === "undefined"
+      ? payload
+      : await import("@/lib/franquiciado-pos").then((m) => m.completarDatosFranquiciadoTicket(payload));
   const ticketImp =
     opciones?.ticketYaEnriquecido || typeof window === "undefined"
-      ? payload
+      ? conFranquiciado
       : await import("@/lib/enriquecer-ticket-tirilla-cobro").then((m) =>
-          m.enriquecerTicketTirillaAlCobrar(payload, window.location.origin)
+          m.enriquecerTicketTirillaAlCobrar(conFranquiciado, window.location.origin)
         );
   const ventana = opciones?.ventanaNavegadorReservada ?? null;
 
@@ -1422,7 +1447,9 @@ export async function probarImpresionQz(prefs: ImpresionPosPrefs): Promise<void>
     precuentaNombre: "Pre-cuenta prueba",
     fechaHora: now,
     clienteNombre: "Consumidor final",
-    tipoComprobanteLabel: "Doc. interno",
+    tipoComprobanteLabel: "Documento equivalente",
+    franquiciadoNombre: "Franquiciado demo",
+    franquiciadoDocumento: "900000000",
     vendedorLabel: "POS GEB",
     lineas: [
       {

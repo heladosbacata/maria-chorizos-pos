@@ -23,6 +23,7 @@ import {
 import { aplicarPieClubMillasEnTicket } from "@/lib/club-millas-invitacion-ticket";
 import { enriquecerTicketConQrDomicilios } from "@/lib/domicilios-qr-ticket";
 import { payloadTicketDesdeVenta } from "@/lib/pos-ticket-desde-venta";
+import { completarDatosFranquiciadoTicket } from "@/lib/franquiciado-pos";
 
 const MAX_LISTA = 60;
 const MAX_RECIBOS_TURNO = 10;
@@ -289,6 +290,7 @@ export default function UltimosRecibosModule({
       try {
         let payload = await enriquecerTicketConQrDomicilios(payloadTicketDesdeVenta(v, { copia: true }));
         payload = await aplicarPieClubMillasEnTicket(payload);
+        payload = await completarDatosFranquiciadoTicket(payload);
         const prefs = loadImpresionPrefs();
         const reservada = prefs.metodo === "directa" ? reservarVentanaTicketNavegador() : null;
         if (prefs.metodo === "directa") {
