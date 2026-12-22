@@ -55,6 +55,10 @@ export const PosPlanBonosArtesanos = dynamic(() => import("@/components/PosPlanB
 export const PosCajaPremiumHeader = dynamic(() => import("@/components/PosCajaPremiumHeader"), {
   loading: () => <div className="mb-5 h-24 animate-pulse rounded-2xl bg-neutral-200/80" />,
 });
+export const PosRenovacionContratoFranja = dynamic(
+  () => import("@/components/PosRenovacionContratoFranja"),
+  { ssr: false, loading: () => null }
+);
 export const RegistrarPagoPanel = dynamic(() => import("@/components/RegistrarPagoPanel"), {
   loading: () => null,
 });

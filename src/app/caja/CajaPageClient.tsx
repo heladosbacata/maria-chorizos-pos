@@ -8,6 +8,7 @@ import { useRouter } from "next/navigation";
 import CajeroIdentificacionGateModal, {
   type CajeroIdentificacionMotivo,
 } from "@/components/CajeroIdentificacionGateModal";
+import PosContratoVencidoAvisoModal from "@/components/PosContratoVencidoAvisoModal";
 import { MetasRetosCajaProvider } from "@/components/MetasRetosCajaProvider";
 import type { DetallePagoConfirmado } from "@/components/RegistrarPagoPanel";
 import {
@@ -38,6 +39,7 @@ import {
   TurnoCierreExitoPremiumModal,
   UltimosRecibosModule,
   PosCajaPremiumHeader,
+  PosRenovacionContratoFranja,
   PosLigaTurnoYMotivacion,
   PosPlanBonosArtesanos,
   PosMetaCumplidaCelebracion,
@@ -239,6 +241,7 @@ import {
 import {
   datosTirillaDesdeFichaFranquiciado,
   emailDesdeFichaFranquiciado,
+  fechaVencimientoContratoDesdeFicha,
   getFranquiciadoPorPuntoVenta,
 } from "@/lib/franquiciado-pos";
 import {
@@ -431,6 +434,7 @@ export default function CajaPageClient() {
     nombre: string;
     documento: string;
   } | null>(null);
+  const [fechaVencimientoContrato, setFechaVencimientoContrato] = useState<string | null>(null);
   const router = useRouter();
   const [fotoPerfil, setFotoPerfil] = useState<string | null>(null);
 
@@ -444,6 +448,7 @@ export default function CajaPageClient() {
     const pv = user?.puntoVenta?.trim();
     if (!pv || !user || esContadorInvitado(user.role)) {
       setDatosFranquiciadoTirilla(null);
+      setFechaVencimientoContrato(null);
       return;
     }
     let cancelado = false;
@@ -454,6 +459,7 @@ export default function CajaPageClient() {
       if (cancelado || !r.ok) return;
       const datos = datosTirillaDesdeFichaFranquiciado(r.franquiciado);
       if (datos) setDatosFranquiciadoTirilla(datos);
+      setFechaVencimientoContrato(fechaVencimientoContratoDesdeFicha(r.franquiciado));
     })();
     return () => {
       cancelado = true;
@@ -3308,6 +3314,13 @@ export default function CajaPageClient() {
   return (
     <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
       {!esContador && user.puntoVenta?.trim() ? (
+        <PosContratoVencidoAvisoModal
+          activo
+          puntoVenta={user.puntoVenta.trim()}
+          fechaVencimientoYmd={fechaVencimientoContrato}
+        />
+      ) : null}
+      {!esContador && user.puntoVenta?.trim() ? (
         <CajeroIdentificacionGateModal
           open={modalIdentificacionCajero}
           motivo={motivoIdentificacionCajero}
@@ -4581,6 +4594,9 @@ export default function CajaPageClient() {
               currentUid={user?.uid}
               puntoVentaLabel={user.puntoVenta?.trim() || undefined}
             />
+            {!esContador ? (
+              <PosRenovacionContratoFranja fechaVencimientoYmd={fechaVencimientoContrato} />
+            ) : null}
             {!esContador && serviciosSecundarios && turnoAbierto && moduloActivo === "ventas" ? (
               <>
                 <PosPlanBonosArtesanos

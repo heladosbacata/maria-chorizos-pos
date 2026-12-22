@@ -1,3 +1,9 @@
+import {
+  fechaColombia,
+  finDiaColombiaMs,
+  mediodiaColombiaDesdeYmd,
+  ymdColombia,
+} from "@/lib/fecha-colombia";
 import { auth } from "@/lib/firebase";
 import type { TicketVentaPayload } from "@/types/impresion-pos";
 
@@ -161,6 +167,157 @@ export function datosTirillaDesdeFichaFranquiciado(
   ]);
   if (!nombre && !documento) return null;
   return { nombre, documento };
+}
+
+const CLAVES_VENCIMIENTO_CONTRATO = [
+  "FECHA VENCIMIENTO CONTRATO",
+  "FECHA_VENCIMIENTO_CONTRATO",
+  "FECHA VENCIMIENTO",
+  "VENCIMIENTO CONTRATO",
+  "VENCIMIENTO_CONTRATO",
+];
+
+function ymdValido(year: number, month: number, day: number): string | null {
+  if (!Number.isInteger(year) || !Number.isInteger(month) || !Number.isInteger(day)) return null;
+  const d = new Date(Date.UTC(year, month - 1, day));
+  if (d.getUTCFullYear() !== year || d.getUTCMonth() !== month - 1 || d.getUTCDate() !== day) return null;
+  return `${year}-${String(month).padStart(2, "0")}-${String(day).padStart(2, "0")}`;
+}
+
+/** Fecha de calendario YYYY-MM-DD. DD/MM/YYYY se interpreta como en Colombia. */
+export function fechaContratoAYmd(valor: unknown): string | null {
+  if (valor == null) return null;
+  if (typeof valor === "number" && Number.isFinite(valor)) {
+    const ms = valor < 1e12 ? valor * 1000 : valor;
+    const d = new Date(ms);
+    if (!Number.isNaN(d.getTime())) return ymdColombia(d);
+  }
+  const s = typeof valor === "string" ? valor.trim() : String(valor).trim();
+  if (!s) return null;
+
+  const iso = s.match(/^(\d{4})-(\d{2})-(\d{2})/);
+  if (iso) return ymdValido(Number(iso[1]), Number(iso[2]), Number(iso[3]));
+
+  const dmy = s.match(/^(\d{1,2})[/-](\d{1,2})[/-](\d{4})$/);
+  if (dmy) {
+    const a = Number(dmy[1]);
+    const b = Number(dmy[2]);
+    const year = Number(dmy[3]);
+    if (a > 12) return ymdValido(year, b, a);
+    if (b > 12) return ymdValido(year, a, b);
+    return ymdValido(year, b, a);
+  }
+
+  const parsed = new Date(s);
+  if (!Number.isNaN(parsed.getTime())) return ymdColombia(parsed);
+  return null;
+}
+
+/** Vencimiento del contrato del franquiciado (hoja ID_Franquiciados). */
+export function fechaVencimientoContratoDesdeFicha(
+  ficha: FranquiciadoFicha | null | undefined
+): string | null {
+  if (!ficha || typeof ficha !== "object") return null;
+  const buscadas = new Set(CLAVES_VENCIMIENTO_CONTRATO.map(claveFicha));
+  for (const [key, val] of Object.entries(ficha)) {
+    if (!buscadas.has(claveFicha(key))) continue;
+    const ymd = fechaContratoAYmd(val);
+    if (ymd) return ymd;
+  }
+  return null;
+}
+
+function fechaLargaContrato(ymd: string): string {
+  return fechaColombia(mediodiaColombiaDesdeYmd(ymd), {
+    day: "numeric",
+    month: "long",
+    year: "numeric",
+  });
+}
+
+/** Mensaje de renovación del POS alineado a la fecha de vencimiento del contrato. */
+export function mensajeRenovacionPos(fechaVencimientoYmd: string | null | undefined): string | null {
+  const ymd = fechaVencimientoYmd?.trim().slice(0, 10) ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const fin = mediodiaColombiaDesdeYmd(ymd);
+  const hoy = mediodiaColombiaDesdeYmd(ymdColombia());
+  if (Number.isNaN(fin.getTime()) || Number.isNaN(hoy.getTime())) return null;
+  const dias = Math.round((fin.getTime() - hoy.getTime()) / 86_400_000);
+  const fecha = fechaLargaContrato(ymd);
+  if (dias < 0) {
+    return `Renovación del POS: el contrato de este franquiciado venció el ${fecha}. Corresponde renovar el servicio.`;
+  }
+  if (dias === 0) {
+    return `Renovación del POS: el contrato de este franquiciado vence hoy, ${fecha}.`;
+  }
+  if (dias === 1) {
+    return `Renovación del POS: el contrato de este franquiciado vence mañana, ${fecha}. Queda 1 día.`;
+  }
+  return `Renovación del POS: el contrato de este franquiciado vence el ${fecha}. Quedan ${dias} días.`;
+}
+
+export const HORAS_GRACIA_CONTRATO_VENCIDO = 48;
+export const MS_HORA_TRABAJO_AVISO_CONTRATO = 60 * 60 * 1000;
+/** Solo esta vez: los contratos ya vencidos empiezan las 48 horas el 22/12/2026 a las 12:57 COT. */
+export const INICIO_GRACIA_UNICA_CONTRATOS_VENCIDOS_MS = new Date("2026-12-22T12:57:00-05:00").getTime();
+
+export type PlazoSuspensionContrato = {
+  vencido: boolean;
+  limiteMs: number;
+  restanteMs: number;
+  horas: number;
+  minutos: number;
+};
+
+/**
+ * El contrato vence al terminar el día de la fecha. Luego hay 48 horas.
+ * Solo esta vez, si ya estaba vencido al iniciar la gracia única, esas 48 horas cuentan desde ese inicio.
+ */
+export function plazoSuspensionContratoVencido(
+  fechaVencimientoYmd: string | null | undefined,
+  ahoraMs: number = Date.now()
+): PlazoSuspensionContrato | null {
+  const ymd = fechaVencimientoYmd?.trim().slice(0, 10) ?? "";
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd)) return null;
+  const finContratoMs = finDiaColombiaMs(ymd);
+  if (!Number.isFinite(finContratoMs)) return null;
+  const vencido = ahoraMs > finContratoMs;
+  const yaVencidoAlInicio =
+    finContratoMs < INICIO_GRACIA_UNICA_CONTRATOS_VENCIDOS_MS;
+  const inicioGraciaMs = yaVencidoAlInicio
+    ? INICIO_GRACIA_UNICA_CONTRATOS_VENCIDOS_MS
+    : finContratoMs;
+  const limiteMs = inicioGraciaMs + HORAS_GRACIA_CONTRATO_VENCIDO * 60 * 60 * 1000;
+  const restanteMs = Math.max(0, limiteMs - ahoraMs);
+  const horas = Math.floor(restanteMs / 3_600_000);
+  const minutos = Math.floor((restanteMs % 3_600_000) / 60_000);
+  return { vencido, limiteMs, restanteMs, horas, minutos };
+}
+
+export function textoContadorSuspensionContrato(plazo: PlazoSuspensionContrato): string {
+  if (plazo.restanteMs <= 0) {
+    return "El plazo de 48 horas ya terminó. El sistema POS queda sujeto a suspensión.";
+  }
+  if (plazo.horas <= 0) {
+    const min = plazo.minutos === 1 ? "1 minuto" : `${plazo.minutos} minutos`;
+    return `Quedan ${min} antes de que se deshabilite el sistema.`;
+  }
+  const horasTxt = plazo.horas === 1 ? "1 hora" : `${plazo.horas} horas`;
+  const minTxt = plazo.minutos === 1 ? "1 minuto" : `${plazo.minutos} minutos`;
+  return `Quedan ${horasTxt} y ${minTxt} antes de que se deshabilite el sistema.`;
+}
+
+export function claveAvisoContratoVencido(puntoVenta: string): string {
+  return `pos-geb-aviso-contrato-vencido:v3:${puntoVenta.trim()}`;
+}
+
+/** El aviso vuelve a salir cada hora de trabajo. */
+export function debeMostrarAvisoContratoVencido(
+  ultimoAvisoMs: number | null,
+  ahoraMs: number = Date.now()
+): boolean {
+  if (ultimoAvisoMs == null || !Number.isFinite(ultimoAvisoMs) || ultimoAvisoMs <= 0) return true;
+  return ahoraMs - ultimoAvisoMs >= MS_HORA_TRABAJO_AVISO_CONTRATO;
 }
 
 const CACHE_TIRILLA_MS = 10 * 60 * 1000;
